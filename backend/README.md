@@ -1,4 +1,6 @@
-# Backend setup
+# Optional backend setup
+
+The current frontend is a browser-only demo and does not call this API. You do not need to configure, run, or deploy this backend for the app's local demo features.
 
 The backend needs a MongoDB connection string before it can start.
 
@@ -13,19 +15,8 @@ Users and salted password hashes are stored in MongoDB. Sign-in uses an HTTP-onl
 
 Customers can sign up from the sign-in page and are always assigned the customer role. Public sign-up cannot grant staff or IT administrator access. Finance, operations, executive, and IT accounts are created by an IT admin.
 
-## Deploying to Vercel and Render
+## Deployment note
 
-1. Push this project to a GitHub repository. Keep it private if you do not want the source code public, and do not commit `.env` files.
-2. In Render, create a Blueprint from the repository root using `render.yaml`. Set `MONGODB_URI` to the Atlas connection string and `FRONTEND_ORIGINS` to the exact Vercel site origin (for example, `https://your-site.vercel.app`, with no trailing slash). Render sets `NODE_ENV=production`.
-3. In MongoDB Atlas, allow the Render service's outbound IP addresses in the Network Access list and make sure the cluster and database user are active.
-4. In Vercel, import the same repository and set the project root to `frontend`. Vercel builds with `npm run build` and publishes `dist`.
-5. In Vercel project settings, add `VITE_API_BASE_URL` with the Render service URL ending in `/api` (for example, `https://your-api.onrender.com/api`), then redeploy. The same value can be used in `frontend/.env.local` for local testing.
-6. Create the first IT administrator with `npm run create-admin` from `backend` after your machine can connect to Atlas. The password input is masked.
+`render.yaml` can still be used to deploy this API prototype, but the current Vercel frontend does not connect to it. Deploying the API alone will not make data shared between browsers. The browser-only app stores its demo accounts and records in each visitor's local browser storage.
 
-The production session cookie is configured for secure cross-site requests between Vercel and Render. The API still allows requests only from origins listed in `FRONTEND_ORIGINS`. Never put `MONGODB_URI` in Vercel or a `VITE_` variable; frontend variables are public.
-
-For production, serve the frontend and API over HTTPS. The default CORS origins are for local development.
-
-M-Pesa and EcoCash merchant credentials must be configured only in the backend environment. Do not put credentials in frontend environment variables or commit them. Real payments are not enabled by this authentication setup: the customer endpoint still records simulations until provider-specific official API documentation and webhook verification are implemented.
-
-If the backend is hosted somewhere other than `http://localhost:5000`, create `frontend/.env.local` with `VITE_API_BASE_URL` set to the backend API base URL, such as `https://api.example.com/api`, and restart the frontend dev server. Set `FRONTEND_ORIGINS` on the backend to include that frontend's exact origin.
+The API source remains available for future server-backed development. Its MongoDB connection string belongs only in the backend environment, never in the frontend or a `VITE_` variable. Payment endpoints record simulations only; they do not transfer money.

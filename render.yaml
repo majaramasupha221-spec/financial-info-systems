@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: pay-lesotho-api
+    runtime: node
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: node Server.js
+    envVars:
+      - key: MONGODB_URI
+        sync: false
+      - key: FRONTEND_ORIGINS
+        sync: false
+      - key: NODE_ENV
+        value: production

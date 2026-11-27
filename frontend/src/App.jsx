@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { localApi } from './localApi.mjs';
+import axios from 'axios';
 import { Bar, Doughnut } from 'react-chartjs-2';
 import {
   ArcElement,
@@ -13,6 +13,9 @@ import {
 import './index.css';
 
 ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip, Legend);
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+axios.defaults.withCredentials = true;
 
 const roles = [
   { id: 'executive', name: 'Executive', description: 'Enterprise KPIs and financial health' },
@@ -67,7 +70,11 @@ const percentage = value => `${Number(value || 0).toFixed(2)}%`;
 
 function getErrorMessage(error, fallback) {
   if (error.response) {
-    return error.response.data?.error || fallback;
+    const detail = error.response.data?.error || error.response.statusText;
+    return `Backend returned ${error.response.status}${detail ? `: ${detail}` : '.'}`;
+  }
+  if (error.request) {
+    return `Could not reach the backend at ${API_BASE}. Start the Node server and check backend/.env.`;
   }
   return error.message || fallback;
 }
@@ -123,7 +130,7 @@ function PasswordChangeForm({ onUnauthorized }) {
     setSaving(true);
     setNotice('');
     try {
-      const response = await localApi.post('/auth/change-password', {
+      const response = await axios.post(`${API_BASE}/auth/change-password`, {
         currentPassword: passwords.currentPassword,
         newPassword: passwords.newPassword,
       });
@@ -141,7 +148,7 @@ function PasswordChangeForm({ onUnauthorized }) {
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
       <h2 className="font-bold text-slate-900">Change your password</h2>
-      <p className="mt-1 text-sm text-slate-500">This updates the local account password in this browser.</p>
+      <p className="mt-1 text-sm text-slate-500">Changing your password signs out other active sessions.</p>
       {notice && <p role="status" className={`mt-4 rounded-xl border p-3 text-sm ${notice.startsWith('Could not') || notice.startsWith('Backend returned') || notice.includes('incorrect') || notice.includes('do not match') ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{notice}</p>}
       <form onSubmit={handleSubmit} className="mt-4 grid gap-4 md:grid-cols-3">
         <label className="text-sm font-semibold text-slate-700">
@@ -150,11 +157,11 @@ function PasswordChangeForm({ onUnauthorized }) {
         </label>
         <label className="text-sm font-semibold text-slate-700">
           New password
-          <input required type="password" autoComplete="new-password" value={passwords.newPassword} onChange={event => setPasswords(current => ({ ...current, newPassword: event.target.value }))} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" />
+          <input required maxLength="128" type="password" autoComplete="new-password" value={passwords.newPassword} onChange={event => setPasswords(current => ({ ...current, newPassword: event.target.value }))} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" />
         </label>
         <label className="text-sm font-semibold text-slate-700">
           Confirm new password
-          <input required type="password" autoComplete="new-password" value={passwords.confirmation} onChange={event => setPasswords(current => ({ ...current, confirmation: event.target.value }))} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" />
+          <input required maxLength="128" type="password" autoComplete="new-password" value={passwords.confirmation} onChange={event => setPasswords(current => ({ ...current, confirmation: event.target.value }))} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" />
         </label>
         <button type="submit" disabled={saving} className="rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-900 disabled:cursor-wait disabled:opacity-60 md:col-span-3 md:justify-self-end">
           {saving ? 'Updating…' : 'Update password'}
@@ -246,7 +253,7 @@ export default function App() {
     setCreatingBalanceSheet(true);
     setMessage('');
     try {
-      const response = await localApi.post('/balancesheet', { year });
+      const response = await axios.post(`${API_BASE}/balancesheet`, { year });
       const years = [...new Set([year, ...balanceSheetYears])].sort((a, b) => b - a);
       setBalanceSheetYears(years);
       setNewBalanceSheetYear('');
@@ -255,6 +262,7 @@ export default function App() {
       setEditMode(false);
       setMessage(response.data.message);
     } catch (requestError) {
+      if (requestedYear !== selectedYearRef.current) return;
       if (expireSession(requestError)) return;
       console.error('Error creating balance sheet:', requestError);
       setMessage(getErrorMessage(requestError, 'Could not create the balance sheet.'));
@@ -273,7 +281,7 @@ export default function App() {
     setSavingTransaction(true);
     setTransactionMessage('');
     try {
-      const response = await localApi.post('/balancesheet/transactions', {
+      const response = await axios.post(`${API_BASE}/balancesheet/transactions`, {
         ...transactionForm,
         year: selectedYear,
         amount,
@@ -295,12 +303,11 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    localApi.get('/auth/me')
+    axios.get(`${API_BASE}/auth/me`)
       .then(response => {
         if (active) setUser(response.data.user);
       })
       .catch(requestError => {
-        if (active && requestError.response?.data?.setupRequired) setAuthMode('setup');
         if (active && requestError.response?.status !== 401) {
           setAuthError(getErrorMessage(requestError, 'Could not verify your sign-in.'));
         }
@@ -318,7 +325,7 @@ export default function App() {
     setLoginSubmitting(true);
     setAuthError('');
     try {
-      const response = await localApi.post('/auth/login', {
+      const response = await axios.post(`${API_BASE}/auth/login`, {
         email: loginEmail,
         password: loginPassword,
       });
@@ -342,8 +349,7 @@ export default function App() {
     setLoginSubmitting(true);
     setAuthError('');
     try {
-      const settingUp = authMode === 'setup';
-      const response = await localApi.post(settingUp ? '/auth/setup' : '/auth/signup', {
+      const response = await axios.post(`${API_BASE}/auth/signup`, {
         name: signupName,
         email: loginEmail,
         password: loginPassword,
@@ -352,8 +358,8 @@ export default function App() {
       setLoginPassword('');
       setSignupPasswordConfirm('');
     } catch (requestError) {
-      console.error('Error creating local account:', requestError);
-      setAuthError(getErrorMessage(requestError, 'Could not create your local account.'));
+      console.error('Error creating customer account:', requestError);
+      setAuthError(getErrorMessage(requestError, 'Could not create your account.'));
     } finally {
       setLoginSubmitting(false);
     }
@@ -362,7 +368,7 @@ export default function App() {
   const handleLogout = async () => {
     setAuthError('');
     try {
-      await localApi.post('/auth/logout');
+      await axios.post(`${API_BASE}/auth/logout`);
       setUser(null);
       setData(null);
       setChannels([]);
@@ -381,7 +387,7 @@ export default function App() {
     setError('');
     const requestedYear = selectedYear;
     try {
-      const response = await localApi.get('/balancesheet', { params: { year: requestedYear } });
+      const response = await axios.get(`${API_BASE}/balancesheet`, { params: { year: requestedYear } });
       if (requestedYear !== selectedYearRef.current) return;
       setData(response.data);
       if (!editModeRef.current) setFormData(response.data.balanceSheet);
@@ -397,7 +403,7 @@ export default function App() {
 
   const fetchBalanceSheetYears = async () => {
     try {
-      const response = await localApi.get('/balancesheet/years');
+      const response = await axios.get(`${API_BASE}/balancesheet/years`);
       const years = response.data;
       setBalanceSheetYears(years);
       if (years.length) {
@@ -419,7 +425,7 @@ export default function App() {
     setTransactionsLoading(true);
     const requestedYear = selectedYear;
     try {
-      const response = await localApi.get('/balancesheet/transactions', { params: { year: requestedYear } });
+      const response = await axios.get(`${API_BASE}/balancesheet/transactions`, { params: { year: requestedYear } });
       if (requestedYear !== selectedYearRef.current) return;
       setTransactions(response.data);
     } catch (requestError) {
@@ -436,7 +442,7 @@ export default function App() {
     if (showLoading) setChannelsLoading(true);
     setChannelsError('');
     try {
-      const response = await localApi.get('/channels');
+      const response = await axios.get(`${API_BASE}/channels`);
       setChannels(response.data);
     } catch (requestError) {
       if (expireSession(requestError)) return;
@@ -451,7 +457,7 @@ export default function App() {
     setPaymentsLoading(true);
     setPaymentsError('');
     try {
-      const response = await localApi.get('/customer-payments/recent');
+      const response = await axios.get(`${API_BASE}/customer-payments/recent`);
       setRecentPayments(response.data);
     } catch (requestError) {
       if (expireSession(requestError)) return;
@@ -465,7 +471,7 @@ export default function App() {
   const fetchAdminUsers = async () => {
     setAdminUsersError('');
     try {
-      const response = await localApi.get('/admin/users');
+      const response = await axios.get(`${API_BASE}/admin/users`);
       setAdminUsers(response.data);
     } catch (requestError) {
       if (expireSession(requestError)) return;
@@ -493,7 +499,7 @@ export default function App() {
     setAdminUsersNotice('');
     setAdminUsersError('');
     try {
-      const response = await localApi.patch(`/admin/users/${account._id}`, {
+      const response = await axios.patch(`${API_BASE}/admin/users/${account._id}`, {
         role: edit.role,
         active: edit.active,
       });
@@ -511,19 +517,19 @@ export default function App() {
 
   const handleResetAccountPassword = async account => {
     const edit = getAccountEdit(account);
-    if (!edit.password) {
-      setAdminUsersError('Enter a temporary password before resetting credentials.');
+    if (!edit.password || edit.password.length > 128) {
+      setAdminUsersError('Set a temporary password (up to 128 characters) before resetting credentials.');
       return;
     }
     setAccountActionId(account._id);
     setAdminUsersNotice('');
     setAdminUsersError('');
     try {
-      const response = await localApi.post(`/admin/users/${account._id}/reset-password`, {
+      const response = await axios.post(`${API_BASE}/admin/users/${account._id}/reset-password`, {
         password: edit.password,
       });
       setAccountEdits(current => ({ ...current, [account._id]: { ...edit, password: '' } }));
-      setAdminUsersNotice(`${response.data.message} Provide the temporary password to ${account.email}; accounts are local to this browser.`);
+      setAdminUsersNotice(`${response.data.message} Share the temporary password securely with ${account.email}.`);
     } catch (requestError) {
       if (expireSession(requestError)) return;
       console.error('Error resetting user credentials:', requestError);
@@ -538,7 +544,7 @@ export default function App() {
     setCreatingUser(true);
     setCreateUserMessage('');
     try {
-      await localApi.post('/admin/users', newUser);
+      await axios.post(`${API_BASE}/admin/users`, newUser);
       setCreateUserMessage('Account created. Give the sign-in details to the user securely.');
       setNewUser({ name: '', email: '', role: 'customer', password: '' });
       await fetchAdminUsers();
@@ -617,7 +623,7 @@ export default function App() {
     setSaving(true);
     setMessage('');
     try {
-      const response = await localApi.put('/balancesheet', { ...formData, year: selectedYear });
+      const response = await axios.put(`${API_BASE}/balancesheet`, { ...formData, year: selectedYear });
       setMessage(response.data.message || 'Balance sheet updated successfully.');
       setEditMode(false);
       await refreshAll({ showIndicator: false });
@@ -641,12 +647,12 @@ export default function App() {
     setCustomerSubmitting(true);
     setPaymentNotice(null);
     try {
-      const response = await localApi.post('/customer-payments', {
+      const response = await axios.post(`${API_BASE}/customer-payments`, {
         partnerChannelId: selectedChannelId,
         amountLSL: amount,
       });
       setLatestPayment(response.data.payment);
-      setPaymentNotice({ type: 'success', text: `Saved in this browser. ${response.data.message}` });
+      setPaymentNotice({ type: 'success', text: `Saved to MongoDB. ${response.data.message}` });
       setCustomerAmount('');
       await refreshAll({ showIndicator: false });
     } catch (requestError) {
@@ -707,7 +713,6 @@ export default function App() {
   }
 
   if (!user) {
-    const settingUp = authMode === 'setup';
     const signingUp = authMode === 'signup';
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-900 px-5 py-10">
@@ -717,20 +722,15 @@ export default function App() {
             <p className="mt-2 text-xs font-bold uppercase tracking-[0.2em] text-brand-400">Financial intelligence</p>
           </div>
           <div className="p-8">
-            <h1 className="text-2xl font-bold text-slate-950">{settingUp ? 'Set up this browser demo' : signingUp ? 'Create your customer account' : 'Sign in to your dashboard'}</h1>
+            <h1 className="text-2xl font-bold text-slate-950">{signingUp ? 'Create your customer account' : 'Sign in to your dashboard'}</h1>
             <p className="mt-2 text-sm text-slate-600">
-              {settingUp
-                ? 'Create the local IT administrator for this browser. You can then add local demo accounts for each role.'
-                : signingUp
+              {signingUp
                 ? 'Customer accounts can sign up here. Staff dashboards are assigned by an IT administrator.'
-                : 'Sign in with a local customer account or staff credentials created in this browser.'}
-            </p>
-            <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-              Demo mode: accounts and data stay in this browser only. They are not shared across devices, and browser-only roles are not secure access controls.
+                : 'Sign in with your customer account or staff credentials provided by an IT administrator.'}
             </p>
             {authError && <p role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{authError}</p>}
-            <form onSubmit={settingUp || signingUp ? handleSignup : handleLogin} className="mt-6 space-y-4">
-              {(settingUp || signingUp) && (
+            <form onSubmit={signingUp ? handleSignup : handleLogin} className="mt-6 space-y-4">
+              {signingUp && (
                 <label className="block text-sm font-semibold text-slate-700">
                   Full name
                   <input
@@ -761,18 +761,20 @@ export default function App() {
                 <input
                   type="password"
                   required
+                  maxLength="128"
                   autoComplete={signingUp ? 'new-password' : 'current-password'}
                   value={loginPassword}
                   onChange={event => setLoginPassword(event.target.value)}
                   className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-normal text-slate-800 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
                 />
               </label>
-              {(settingUp || signingUp) && (
+              {signingUp && (
                 <label className="block text-sm font-semibold text-slate-700">
                   Confirm password
                   <input
                     type="password"
                     required
+                    maxLength="128"
                     autoComplete="new-password"
                     value={signupPasswordConfirm}
                     onChange={event => setSignupPasswordConfirm(event.target.value)}
@@ -781,29 +783,25 @@ export default function App() {
                 </label>
               )}
               <button type="submit" disabled={loginSubmitting} className="w-full rounded-xl bg-brand-500 px-5 py-3 font-semibold text-white shadow-sm hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60 transition-colors">
-                {loginSubmitting
-                  ? (settingUp || signingUp ? 'Creating account…' : 'Signing in…')
-                  : (settingUp ? 'Create local administrator' : signingUp ? 'Create customer account' : 'Sign in')}
+                {loginSubmitting ? (signingUp ? 'Creating account…' : 'Signing in…') : (signingUp ? 'Create customer account' : 'Sign in')}
               </button>
             </form>
-            {!settingUp && (
-              <p className="mt-5 text-center text-sm text-slate-600">
-                {signingUp ? 'Already have an account?' : 'New customer?'}
-                {' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode(signingUp ? 'login' : 'signup');
-                    setAuthError('');
-                    setLoginPassword('');
-                    setSignupPasswordConfirm('');
-                  }}
-                  className="font-semibold text-brand-600 hover:text-brand-700"
-                >
-                  {signingUp ? 'Sign in' : 'Create a customer account'}
-                </button>
-              </p>
-            )}
+            <p className="mt-5 text-center text-sm text-slate-600">
+              {signingUp ? 'Already have an account?' : 'New customer?'}
+              {' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode(signingUp ? 'login' : 'signup');
+                  setAuthError('');
+                  setLoginPassword('');
+                  setSignupPasswordConfirm('');
+                }}
+                className="font-semibold text-brand-600 hover:text-brand-700"
+              >
+                {signingUp ? 'Sign in' : 'Create a customer account'}
+              </button>
+            </p>
           </div>
         </section>
       </main>
@@ -831,12 +829,9 @@ export default function App() {
           </div>
         </header>
         <main className="mx-auto max-w-7xl space-y-6 px-5 py-8 sm:px-8">
-          <aside className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-            Browser-only demo: accounts and records are stored on this device, are not shared with other users or devices, and do not provide secure access control.
-          </aside>
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-bold text-slate-900">Create an account</h2>
-            <p className="mt-1 text-sm text-slate-500">Create local demo accounts for each dashboard. Roles only change the demo interface and are not security boundaries.</p>
+            <p className="mt-1 text-sm text-slate-500">Assign each account one dashboard role. IT administrator access is reserved for trusted staff.</p>
             {createUserMessage && (
               <p role="status" className={`mt-4 rounded-xl border p-3 text-sm ${createUserMessage.startsWith('Could not') || createUserMessage.startsWith('Backend returned') ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
                 {createUserMessage}
@@ -859,7 +854,7 @@ export default function App() {
               </label>
               <label className="text-sm font-semibold text-slate-700">
                 Initial password
-                <input type="password" required autoComplete="new-password" value={newUser.password} onChange={event => setNewUser(current => ({ ...current, password: event.target.value }))} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" />
+                <input type="password" required maxLength="128" autoComplete="new-password" value={newUser.password} onChange={event => setNewUser(current => ({ ...current, password: event.target.value }))} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" />
               </label>
               <button type="submit" disabled={creatingUser} className="self-end rounded-xl bg-brand-500 px-4 py-2.5 font-semibold text-white shadow-sm hover:bg-brand-600 disabled:opacity-60 transition-colors">
                 {creatingUser ? 'Creating…' : 'Create account'}
@@ -870,7 +865,7 @@ export default function App() {
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
               <div>
                 <h2 className="font-bold text-slate-900">Registered accounts</h2>
-                <p className="mt-1 text-sm text-slate-500">Accounts are saved in this browser. Passwords are hashed locally, but this demo does not provide secure access control.</p>
+                <p className="mt-1 text-sm text-slate-500">Roles and account details are stored in MongoDB. Passwords are stored only as salted hashes.</p>
               </div>
               <button onClick={fetchAdminUsers} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">Refresh</button>
             </div>
@@ -928,6 +923,7 @@ export default function App() {
                               <input
                                 aria-label={`Temporary password for ${account.email}`}
                                 type="password"
+                                maxLength="128"
                                 autoComplete="new-password"
                                 placeholder="Temporary password"
                                 value={edit.password}
@@ -955,7 +951,7 @@ export default function App() {
             </div>
           </section>
           <aside className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-            Payment activity is simulated locally only. No money is transferred and no payment-provider credentials are used.
+            M-Pesa and EcoCash merchant credentials stay in backend environment configuration and are never displayed here. Real payment processing remains disabled until provider APIs and merchant credentials are configured.
           </aside>
           <PasswordChangeForm onUnauthorized={() => expireSession({ response: { status: 401 } })} />
           {authError && <p role="alert" className="text-sm text-red-700">{authError}</p>}
@@ -969,7 +965,7 @@ export default function App() {
       <main className="mx-auto max-w-3xl p-8 text-center">
         <h1 className="text-2xl font-bold text-slate-900">Unable to load the dashboard</h1>
         <p className="mt-3 text-red-700">{error}</p>
-        <p className="mt-2 text-sm text-slate-500">Your local demo data may be unavailable or unreadable in this browser.</p>
+        <p className="mt-2 text-sm text-slate-500">See backend/README.md for setup instructions.</p>
         <button onClick={() => fetchBalanceSheet({ showLoading: true })} className="mt-6 rounded-xl bg-brand-500 px-5 py-3 font-semibold text-white shadow-sm hover:bg-brand-600 transition-colors">
           Try again
         </button>
@@ -1007,14 +1003,14 @@ export default function App() {
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-400">Pay Lesotho · Financial intelligence</p>
               <h1 className="mt-1 text-2xl font-bold sm:text-3xl">Role-based dashboards</h1>
-              <p className="mt-0.5 text-xs text-slate-400">Browser-only demo · Data is stored on this device</p>
+              <p className="mt-0.5 text-xs text-slate-400">Shared live data · Auto-refreshes every 15 seconds</p>
             </div>
           </div>
           <div className="flex items-center gap-3 self-start rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-3 lg:self-auto">
             <span className={`h-2.5 w-2.5 rounded-full ${dataSourcesConnected ? 'bg-brand-400 shadow-[0_0_8px_#38d076]' : 'bg-amber-400'}`} />
             <div>
-              <p className="text-sm font-semibold">{dataSourcesConnected ? 'Local data ready' : 'Loading local data'}</p>
-              <p className="text-xs text-slate-400">Saved only in this browser; no backend connection</p>
+              <p className="text-sm font-semibold">{dataSourcesConnected ? 'Live data available' : 'Data connection pending'}</p>
+              <p className="text-xs text-slate-400">MongoDB · API refreshes every 15 seconds</p>
             </div>
           </div>
         </div>
@@ -1031,9 +1027,6 @@ export default function App() {
             Sign out
           </button>
         </section>
-        <aside className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-          Browser-only demo: accounts and records are stored on this device, are not shared with other users or devices, and do not provide secure access control.
-        </aside>
         <div className="mb-6">
           <PasswordChangeForm onUnauthorized={() => expireSession({ response: { status: 401 } })} />
         </div>
@@ -1268,7 +1261,7 @@ export default function App() {
               <div className="mb-5">
                 <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-800">Simulation only</span>
                 <h3 className="mt-4 text-xl font-bold text-slate-900">Make a sample payment</h3>
-                <p className="mt-1 text-sm text-slate-500">Choose a sample payment partner and enter the payment amount.</p>
+                <p className="mt-1 text-sm text-slate-500">Choose a MongoDB-backed partner and enter the payment amount.</p>
               </div>
               {channelsError && (
                 <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
@@ -1329,7 +1322,7 @@ export default function App() {
                   {customerSubmitting ? 'Recording simulation…' : 'Simulate payment'}
                 </button>
               </form>
-              <p className="mt-4 text-xs leading-relaxed text-slate-500">This simulation is saved in this browser, updates its partner totals, and posts to Cash and Retained Earnings on the local Balance Sheet.</p>
+              <p className="mt-4 text-xs leading-relaxed text-slate-500">Live integration: this payment simulation is saved in MongoDB, immediately updating the Operational Manager sales visualization and posting to Cash and Retained Earnings on the live Balance Sheet.</p>
             </article>
             <div className="space-y-6 lg:col-span-2">
               <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -1366,7 +1359,7 @@ export default function App() {
             <div className="flex flex-col justify-between gap-4 border-b border-slate-100 px-6 py-5 sm:flex-row sm:items-center">
               <div>
                 <h3 className="font-bold text-slate-900">Recent recorded payment data</h3>
-                <p className="mt-1 text-sm text-slate-500">Your latest 20 recorded payment simulations in this browser.</p>
+                <p className="mt-1 text-sm text-slate-500">Your latest 20 recorded payment simulations from MongoDB.</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -1397,7 +1390,7 @@ export default function App() {
             </div>
             {paymentsError && (
               <div role="alert" className="flex flex-col justify-between gap-2 border-b border-red-100 bg-red-50 px-6 py-4 text-sm text-red-800 sm:flex-row sm:items-center">
-                <span>Could not load local payment records: {paymentsError}</span>
+                <span>Could not load MongoDB payment records: {paymentsError}</span>
                 <button type="button" onClick={fetchRecentPayments} className="font-semibold underline">Retry</button>
               </div>
             )}
@@ -1417,7 +1410,7 @@ export default function App() {
                       <td className="px-6 py-4">{new Date(payment.createdAt).toLocaleString()}</td>
                     </tr>
                   ))}
-                  {paymentsLoading && !recentPayments.length && <tr><td colSpan="6" className="px-6 py-8 text-center text-slate-500">Loading local records…</td></tr>}
+                  {paymentsLoading && !recentPayments.length && <tr><td colSpan="6" className="px-6 py-8 text-center text-slate-500">Loading records from MongoDB…</td></tr>}
                   {!paymentsLoading && !recentPayments.length && !paymentsError && <tr><td colSpan="6" className="px-6 py-8 text-center text-slate-500">No recorded payment simulations found.</td></tr>}
                 </tbody>
               </table>
@@ -1526,7 +1519,7 @@ export default function App() {
                 <div className="mt-6 flex flex-col-reverse justify-end gap-3 sm:flex-row">
                   <button type="button" onClick={() => { setEditMode(false); setFormData(balanceSheet); }} className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-semibold hover:bg-slate-50">Discard</button>
                   <button type="submit" disabled={saving} className="rounded-xl bg-brand-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60 transition-colors">
-                    {saving ? 'Saving…' : 'Save locally'}
+                    {saving ? 'Saving…' : 'Save to MongoDB'}
                   </button>
                 </div>
               </form>
@@ -1644,7 +1637,7 @@ export default function App() {
           <section className="space-y-6">
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <h3 className="font-bold text-slate-900">Operational data validation</h3>
-              <p className="mt-1 text-sm text-slate-500">Balance sheet inputs are checked locally and financial ratios are recalculated in the browser.</p>
+              <p className="mt-1 text-sm text-slate-500">Balance sheet inputs are checked for numeric values and financial ratios are recalculated by the backend when data is refreshed.</p>
               <div className="mt-4 flex flex-wrap gap-3 text-sm">
                 <span className="rounded-lg bg-emerald-50 px-3 py-2 font-medium text-emerald-800">Financial calculations: available</span>
                 <span className="rounded-lg bg-amber-50 px-3 py-2 font-medium text-amber-800">Infrastructure security checks: unreported</span>

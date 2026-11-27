@@ -4,7 +4,7 @@ services:
     runtime: node
     rootDir: backend
     buildCommand: npm ci
-    startCommand: node Server.js
+    startCommand: npm start
     envVars:
       - key: MONGODB_URI
         sync: false

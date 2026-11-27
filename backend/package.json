@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "node --watch Server.js",
+    "start": "node Server.js",
     "create-admin": "node create-admin.js",
     "build:css": "tailwindcss -i ../frontend/src/index.css -o ../frontend/src/tailwind.css --minify",
     "test": "echo \"Error: no test specified\" && exit 1"
